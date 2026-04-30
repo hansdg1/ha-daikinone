@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>daikinone-schedule-card — dev harness</title>
+<style>
+  body { background: #f5f4f0; display: flex; justify-content: center; padding: 32px 16px; font-family: system-ui, sans-serif; }
+  .container { width: 100%; max-width: 680px; }
+  daikinone-schedule-card { display: block; border-radius: 12px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.12); }
+  /* Stub ha-card — HA provides this in real Lovelace */
+  ha-card { display: block; background: #fff; border-radius: 12px; }
+  .controls {
+    margin-bottom: 16px;
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 13px;
+  }
+  .controls button {
+    padding: 5px 12px;
+    border-radius: 6px;
+    border: 1px solid rgba(0,0,0,0.2);
+    background: #fff;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 12px;
+  }
+  .controls button:hover { background: #eee; }
+  .log {
+    margin-top: 16px;
+    background: #1a1a18;
+    color: #b5e853;
+    font-family: monospace;
+    font-size: 11px;
+    padding: 12px;
+    border-radius: 8px;
+    max-height: 200px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="controls">
+    <strong>Dev harness</strong>
+    <button onclick="setUnit('°F')">Unit: °F</button>
+    <button onclick="setUnit('°C')">Unit: °C</button>
+    <button onclick="simulateSaveError()">Simulate save error</button>
+    <button onclick="clearLog()">Clear log</button>
+  </div>
+
+  <daikinone-schedule-card id="card"></daikinone-schedule-card>
+
+  <div class="log" id="log">Waiting for card to load…
+</div>
+</div>
+
+<script type="module">
+import "../dist/daikinone-schedule-card.js";
+
+// ── Fixture schedule — Celsius, matching Daikin API shape ────────────────────
+const FIXTURE_SCHEDULE = {
+  0: [{label:"Awake",time:27,hsp:20,csp:22.2,enabled:true},{label:"Away for day",time:32,hsp:17.8,csp:25,enabled:true},{label:"Home",time:64,hsp:20,csp:22,enabled:true},{label:"Sleep",time:90,hsp:18.3,csp:20.6,enabled:true}],
+  1: [{label:"Awake",time:27,hsp:20,csp:22.2,enabled:true},{label:"Away for day",time:32,hsp:17.8,csp:25,enabled:true},{label:"Home",time:64,hsp:20,csp:22,enabled:true},{label:"Sleep",time:90,hsp:18.3,csp:20.6,enabled:true}],
+  2: [{label:"Awake",time:27,hsp:20,csp:22.2,enabled:true},{label:"WFH",time:32,hsp:20.6,csp:23.9,enabled:true},{label:"Home",time:64,hsp:20.6,csp:22.8,enabled:true},{label:"Sleep",time:91,hsp:18.3,csp:20.6,enabled:true}],
+  3: [{label:"Awake",time:27,hsp:20,csp:22.2,enabled:true},{label:"Work from home",time:32,hsp:20.6,csp:23.9,enabled:true},{label:"Home",time:64,hsp:20.6,csp:22.8,enabled:true},{label:"Sleep",time:91,hsp:18.3,csp:20.6,enabled:true}],
+  4: [{label:"Awake",time:27,hsp:20,csp:22.2,enabled:true},{label:"Away for day",time:32,hsp:17.8,csp:25,enabled:true},{label:"Home",time:64,hsp:20,csp:22,enabled:true},{label:"Sleep",time:90,hsp:18.3,csp:20.6,enabled:true}],
+  5: [{label:"Awake",time:31,hsp:20,csp:22.2,enabled:true},{label:"Sleep",time:92,hsp:17.8,csp:20,enabled:true}],
+  6: [{label:"Awake",time:31,hsp:20,csp:22.2,enabled:true},{label:"Sleep",time:92,hsp:17.8,csp:20,enabled:true}],
+};
+
+// ── Mock hass object ──────────────────────────────────────────────────────────
+
+let simulateError = false;
+let unitSystem = "°F";
+
+function makeHass() {
+  return {
+    states: {
+      "climate.hallway": {
+        entity_id: "climate.hallway",
+        state: "heat_cool",
+        attributes: { friendly_name: "Hallway schedule" },
+      },
+    },
+    config: { unit_system: { temperature: unitSystem } },
+
+    callWS(msg) {
+      log(`callWS → ${msg.type} (${msg.entity_id ?? ""})`);
+      if (msg.type === "daikinone/get_schedule") {
+        return Promise.resolve({
+          enabled: true,
+          schedule: JSON.parse(JSON.stringify(FIXTURE_SCHEDULE)),
+        });
+      }
+      return Promise.reject(new Error(`Unknown WS type: ${msg.type}`));
+    },
+
+    callService(domain, service, data) {
+      log(`callService → ${domain}.${service}\n${JSON.stringify(data, null, 2)}`);
+      if (simulateError) {
+        simulateError = false;
+        return Promise.reject(new Error("Simulated network error"));
+      }
+      return Promise.resolve();
+    },
+  };
+}
+
+// ── Wire up the card ──────────────────────────────────────────────────────────
+
+const card = document.getElementById("card");
+card.setConfig({ type: "custom:daikinone-schedule-card", entity: "climate.hallway" });
+card.hass = makeHass();
+
+// ── Dev controls ──────────────────────────────────────────────────────────────
+
+window.setUnit = (unit) => {
+  unitSystem = unit;
+  card.hass = makeHass();
+  log(`Unit system → ${unit}`);
+};
+
+window.simulateSaveError = () => {
+  simulateError = true;
+  log("Next save will fail with a simulated error");
+};
+
+window.clearLog = () => {
+  document.getElementById("log").textContent = "";
+};
+
+function log(msg) {
+  const el = document.getElementById("log");
+  el.textContent += `[${new Date().toLocaleTimeString()}] ${msg}\n`;
+  el.scrollTop = el.scrollHeight;
+}
+
+log("Card loaded. Waiting for schedule fetch…");
+</script>
+</body>
+</html>

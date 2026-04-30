@@ -14,6 +14,7 @@ from custom_components.daikinone.const import (
 )
 from custom_components.daikinone.client.client import DaikinOne
 from custom_components.daikinone.client.models import DaikinUserCredentials
+from custom_components.daikinone import websocket as daikinone_websocket
 
 log = logging.getLogger(__name__)
 
@@ -52,6 +53,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     # load platforms
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    # register schedule card WS commands and service
+    daikinone_websocket.async_setup(hass)
 
     return True
 
